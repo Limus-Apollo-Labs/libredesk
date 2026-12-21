@@ -10,7 +10,7 @@
 | `email-bridge` | `ghcr.io/limus-apollo-labs/libredesk-email-bridge:0.1.0` | inbound email from Resend, Postmark or raw MIME, on port 3000 | 0.5 CPU, 256 MB |
 
 - **Proxy:** Coolify's Traefik proxy handles domains and HTTPS, so the stack publishes no ports. [Tailnet-only access](#tailnet-only-access) locks the agent app to Tailscale and leaves only customer-facing paths public.
-- **Secrets:** Coolify generates the database, Redis and System passwords through its magic variables (`SERVICE_PASSWORD_*`). The domains come from `SERVICE_FQDN_*`.
+- **Secrets:** Coolify generates the database and Redis passwords through its magic variables (`SERVICE_PASSWORD_*`). The domains come from `SERVICE_FQDN_*`.
 - **Logging:** every container logs to rotating JSON files, 10 MB × 5, compressed. Coolify's Logs tab shows them. Libredesk runs in `prod` mode at `info` level, and Postgres logs queries slower than one second.
 - **Health and startup order:** each service has a health check, which Coolify uses for its status. Services start in order: database and Redis, then Libredesk, then the bridge.
 - **Limits:** the defaults fit a 2 vCPU / 4 GB server next to Coolify. Change them with the variables in `.env.example`.
@@ -27,8 +27,8 @@
    - `email-bridge` → `https://bridge.example.com`
 
    Point both DNS records at the server first, so Let's Encrypt can issue certificates.
-4. **Variables.** In **Environment Variables**, set `LIBREDESK_ENCRYPTION_KEY` (exactly 32 characters: `openssl rand -hex 16`) and keep a copy of it. Leave the bridge variables for later. `.env.example` lists every variable.
-5. **Deploy.** The first start installs Libredesk's database. When all services are healthy, open `https://desk.example.com` and sign in as `System`, with the password Coolify generated as `SERVICE_PASSWORD_SYSTEM`.
+4. **Variables.** In **Environment Variables**, set `LIBREDESK_ENCRYPTION_KEY` (exactly 32 characters: `openssl rand -hex 16`) and keep a copy of it. Set `LIBREDESK_SYSTEM_USER_PASSWORD` too: 10 or more characters with an uppercase letter, a lowercase letter, a number and a special character. A weaker password stops the install. Leave the bridge variables for later. `.env.example` lists every variable.
+5. **Deploy.** The first start installs Libredesk's database. When all services are healthy, open `https://desk.example.com` and sign in with the email `System` (that word, not an address) and that password. If you left the password empty, Libredesk set a random one that it never shows: run `./libredesk --set-system-user-password` in the `app` container's terminal first.
 
 ## Connect the email bridge
 

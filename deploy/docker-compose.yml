@@ -44,8 +44,11 @@ services:
       - LIBREDESK_DB__DATABASE=${POSTGRES_DB:-libredesk}
       - LIBREDESK_REDIS__ADDRESS=redis:6379
       - LIBREDESK_REDIS__PASSWORD=${SERVICE_PASSWORD_REDIS}
-      # The System user's password, applied on the first install only. Coolify shows it.
-      - LIBREDESK_SYSTEM_USER_PASSWORD=${SERVICE_PASSWORD_SYSTEM}
+      # The System user's password, applied on the first install only. It needs an uppercase
+      # letter, a lowercase letter, a number and a special character, or the install stops;
+      # Coolify's generated passwords have no special characters, so set it yourself.
+      # Left empty, Libredesk picks a random one: set it with ./libredesk --set-system-user-password.
+      - LIBREDESK_SYSTEM_USER_PASSWORD=${LIBREDESK_SYSTEM_USER_PASSWORD:-}
       - TZ=${TZ:-UTC}
     volumes:
       - uploads:/libredesk/uploads
