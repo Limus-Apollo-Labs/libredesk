@@ -49,6 +49,9 @@ services:
       # Left empty, Libredesk picks a random one: set it with ./libredesk --set-system-user-password.
       - LIBREDESK_SYSTEM_USER_PASSWORD=${LIBREDESK_SYSTEM_USER_PASSWORD:-}
       - TZ=${TZ:-UTC}
+    # Container port for Coolify's proxy. expose doesn't publish it on the server.
+    expose:
+      - "9000"
     volumes:
       - uploads:/libredesk/uploads
     # Install on first start, apply database upgrades, then run.
@@ -167,6 +170,9 @@ services:
       - MAX_ATTACHMENT_MB=${BRIDGE_MAX_ATTACHMENT_MB:-25}
       - LOG_LEVEL=${BRIDGE_LOG_LEVEL:-info}
       - TZ=${TZ:-UTC}
+    # Container port for Coolify's proxy. expose doesn't publish it on the server.
+    expose:
+      - "3000"
     volumes:
       - bridge-data:/data
     read_only: true
