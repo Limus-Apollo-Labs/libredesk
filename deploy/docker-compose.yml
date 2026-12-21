@@ -2,9 +2,10 @@
 #
 # Coolify's Traefik proxy serves HTTPS, so nothing here publishes ports. To make the agent
 # app tailnet-only, see traefik/libredesk-tailnet-only.yaml. In Coolify:
-#   - assign a domain to `app` (Libredesk, port 9000) and to `email-bridge` (port 3000);
+#   - give `app` a domain ending in :9000 and `email-bridge` one ending in :3000, e.g.
+#     https://desk.example.com:9000. The port is the container's; visitors still use 443;
 #   - fill in the variables Coolify lists for this stack (see README.md).
-# SERVICE_FQDN_* and SERVICE_PASSWORD_* are Coolify magic variables: it fills them in itself.
+# SERVICE_USER_* and SERVICE_PASSWORD_* are Coolify magic variables: it fills them in itself.
 
 # Every container logs as JSON to rotating files, capped at 50 MB each (5 × 10 MB).
 x-logging: &logging
@@ -28,8 +29,6 @@ services:
       redis:
         condition: service_healthy
     environment:
-      # Domain for Libredesk, proxied to port 9000. Set it in Coolify.
-      - SERVICE_FQDN_APP_9000
       # Settings override config.toml through LIBREDESK_<SECTION>__<KEY>.
       - LIBREDESK_APP__ENV=prod
       - LIBREDESK_APP__LOG_LEVEL=${LIBREDESK_LOG_LEVEL:-info}
@@ -150,8 +149,6 @@ services:
       app:
         condition: service_healthy
     environment:
-      # Domain for provider webhooks, proxied to port 3000. Set it in Coolify.
-      - SERVICE_FQDN_EMAILBRIDGE_3000
       - LIBREDESK_URL=http://app:9000
       # From the bridge's agent profile in Libredesk; create it after the first deploy.
       - LIBREDESK_API_KEY=${BRIDGE_LIBREDESK_API_KEY:-}

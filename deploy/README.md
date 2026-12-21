@@ -10,7 +10,7 @@
 | `email-bridge` | `ghcr.io/limus-apollo-labs/libredesk-email-bridge:0.1.0` | inbound email from Resend, Postmark or raw MIME, on port 3000 | 0.5 CPU, 256 MB |
 
 - **Proxy:** Coolify's Traefik proxy handles domains and HTTPS, so the stack publishes no ports. [Tailnet-only access](#tailnet-only-access) locks the agent app to Tailscale and leaves only customer-facing paths public.
-- **Secrets:** Coolify generates the database and Redis passwords through its magic variables (`SERVICE_PASSWORD_*`). The domains come from `SERVICE_FQDN_*`.
+- **Secrets:** Coolify generates the database and Redis passwords through its magic variables (`SERVICE_PASSWORD_*`).
 - **Logging:** every container logs to rotating JSON files, 10 MB × 5, compressed. Coolify's Logs tab shows them. Libredesk runs in `prod` mode at `info` level, and Postgres logs queries slower than one second.
 - **Health and startup order:** each service has a health check, which Coolify uses for its status. Services start in order: database and Redis, then Libredesk, then the bridge.
 - **Limits:** the defaults fit a 2 vCPU / 4 GB server next to Coolify. Change them with the variables in `.env.example`.
@@ -22,9 +22,11 @@
    echo "$GITHUB_TOKEN" | docker login ghcr.io -u <github-user> --password-stdin
    ```
 2. **Create the resource.** Choose a new resource, then this Git repository (`Limus-Apollo-Labs/libredesk`, branch `main`), with build pack **Docker Compose** and compose file `/deploy/docker-compose.yml`.
-3. **Domains.** In the resource's settings, give each service a domain:
-   - `app` → `https://desk.example.com`
-   - `email-bridge` → `https://bridge.example.com`
+3. **Domains.** In the resource's settings, give each service a domain, ending with the port the container listens on:
+   - `app` → `https://desk.example.com:9000`
+   - `email-bridge` → `https://bridge.example.com:3000`
+
+   The port tells Coolify where to send traffic inside the container. Visitors still use `https://desk.example.com` on port 443, and nothing is published on 9000 or 3000.
 
    Point both DNS records at the server first, so Let's Encrypt can issue certificates.
 4. **Variables.** In **Environment Variables**, set `LIBREDESK_ENCRYPTION_KEY` (exactly 32 characters: `openssl rand -hex 16`) and keep a copy of it. Set `LIBREDESK_SYSTEM_USER_PASSWORD` too: 10 or more characters with an uppercase letter, a lowercase letter, a number and a special character. A weaker password stops the install. Leave the bridge variables for later. `.env.example` lists every variable.
