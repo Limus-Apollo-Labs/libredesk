@@ -1,0 +1,82 @@
+# Locks Libredesk and the email bridge to the Tailscale tailnet, on a Coolify server
+# whose proxy already defines the `tailnet-only` middleware (an ipAllowList of the
+# tailnet ranges plus the Docker gateway that tailnet traffic arrives from).
+#
+# Copy to /data/coolify/proxy/dynamic/ on the server; Traefik reloads it on save.
+# Replace the two service names first (see deploy/README.md, "Tailnet-only access"):
+#   LIBREDESK_SERVICE  the Traefik service Coolify generated for `app`
+#   BRIDGE_SERVICE     the Traefik service Coolify generated for `email-bridge`
+# and the two hostnames.
+#
+# Each host gets public routers (priority 30000) for the paths outsiders must
+# reach, and a tailnet router (priority 20000) for everything else. Both outrank
+# Coolify's generated routers and reuse their @docker services, so redeploys
+# don't undo this. Delete this file to undo the lock.
+http:
+  routers:
+    # Libredesk, email: links and images in the emails customers receive.
+    # CSAT survey pages and their form posts, signed attachment and image URLs
+    # (/uploads/ also requires a signature or an agent session), and the CSS
+    # those pages load.
+    libredesk-public-email:
+      entryPoints: [https]
+      rule: >-
+        Host(`desk.example.com`) && (
+        PathPrefix(`/csat/`) || PathPrefix(`/api/v1/csat/`) ||
+        PathPrefix(`/uploads/`) || PathPrefix(`/static/public/`))
+      priority: 30000
+      middlewares: [gzip]
+      service: LIBREDESK_SERVICE@docker
+      tls: { certresolver: letsencrypt }
+
+    # Libredesk, live-chat widget. Uncomment if the widget is embedded on a
+    # public website: visitors' browsers load it and talk to its API and websocket.
+    # libredesk-public-widget:
+    #   entryPoints: [https]
+    #   rule: >-
+    #     Host(`desk.example.com`) && (
+    #     Path(`/widget.js`) || Path(`/widget`) || PathPrefix(`/widget/`) ||
+    #     PathPrefix(`/api/v1/widget/`) || PathPrefix(`/api/v1/lang`))
+    #   priority: 30000
+    #   middlewares: [gzip]
+    #   service: LIBREDESK_SERVICE@docker
+    #   tls: { certresolver: letsencrypt }
+
+    # Libredesk, help center. Uncomment if the help center is public.
+    # libredesk-public-help-center:
+    #   entryPoints: [https]
+    #   rule: >-
+    #     Host(`desk.example.com`) && (
+    #     PathPrefix(`/hc/`) || PathPrefix(`/api/v1/public/`) ||
+    #     Path(`/robots.txt`) || Path(`/sitemap.xml`))
+    #   priority: 30000
+    #   middlewares: [gzip]
+    #   service: LIBREDESK_SERVICE@docker
+    #   tls: { certresolver: letsencrypt }
+
+    # Libredesk, everything else: the agent app, its API and login. Tailnet only.
+    libredesk-tailnet:
+      entryPoints: [https]
+      rule: Host(`desk.example.com`)
+      priority: 20000
+      middlewares: [gzip, tailnet-only]
+      service: LIBREDESK_SERVICE@docker
+      tls: { certresolver: letsencrypt }
+
+    # Email bridge: provider webhooks, each authenticated by its provider's
+    # signature, token or password, and the liveness check.
+    email-bridge-public:
+      entryPoints: [https]
+      rule: Host(`bridge.example.com`) && (PathPrefix(`/webhooks/`) || Path(`/healthz`))
+      priority: 30000
+      service: BRIDGE_SERVICE@docker
+      tls: { certresolver: letsencrypt }
+
+    # Email bridge, everything else (/admin, /readyz). Tailnet only.
+    email-bridge-tailnet:
+      entryPoints: [https]
+      rule: Host(`bridge.example.com`)
+      priority: 20000
+      middlewares: [tailnet-only]
+      service: BRIDGE_SERVICE@docker
+      tls: { certresolver: letsencrypt }

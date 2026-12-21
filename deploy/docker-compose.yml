@@ -1,0 +1,190 @@
+# Libredesk + PostgreSQL + Redis + the email bridge, for Coolify (Docker Compose build pack).
+#
+# Coolify's Traefik proxy serves HTTPS, so nothing here publishes ports. To make the agent
+# app tailnet-only, see traefik/libredesk-tailnet-only.yaml. In Coolify:
+#   - assign a domain to `app` (Libredesk, port 9000) and to `email-bridge` (port 3000);
+#   - fill in the variables Coolify lists for this stack (see README.md).
+# SERVICE_FQDN_* and SERVICE_PASSWORD_* are Coolify magic variables: it fills them in itself.
+
+# Every container logs as JSON to rotating files, capped at 50 MB each (5 × 10 MB).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    compress: "true"
+
+services:
+  # Libredesk app
+  app:
+    image: libredesk/libredesk:${LIBREDESK_VERSION:-v2.10.0}
+    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      # Domain for Libredesk, proxied to port 9000. Set it in Coolify.
+      - SERVICE_FQDN_APP_9000
+      # Settings override config.toml through LIBREDESK_<SECTION>__<KEY>.
+      - LIBREDESK_APP__ENV=prod
+      - LIBREDESK_APP__LOG_LEVEL=${LIBREDESK_LOG_LEVEL:-info}
+      # Exactly 32 characters: openssl rand -hex 16. Keep it safe; it encrypts stored credentials.
+      - LIBREDESK_APP__ENCRYPTION_KEY=${LIBREDESK_ENCRYPTION_KEY:?32-character encryption key}
+      - LIBREDESK_APP__CHECK_UPDATES=true
+      # Traefik sets X-Real-Ip to the client address, overwriting anything the client sent.
+      - LIBREDESK_APP__SERVER__CLIENT_IP_HEADER=X-Real-IP
+      - LIBREDESK_DB__HOST=db
+      - LIBREDESK_DB__USER=${SERVICE_USER_POSTGRES}
+      - LIBREDESK_DB__PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - LIBREDESK_DB__DATABASE=${POSTGRES_DB:-libredesk}
+      - LIBREDESK_REDIS__ADDRESS=redis:6379
+      - LIBREDESK_REDIS__PASSWORD=${SERVICE_PASSWORD_REDIS}
+      # The System user's password, applied on the first install only. Coolify shows it.
+      - LIBREDESK_SYSTEM_USER_PASSWORD=${SERVICE_PASSWORD_SYSTEM}
+      - TZ=${TZ:-UTC}
+    volumes:
+      - uploads:/libredesk/uploads
+    # Install on first start, apply database upgrades, then run.
+    command:
+      - sh
+      - -c
+      - ./libredesk --install --idempotent-install --yes && ./libredesk --upgrade --yes && exec ./libredesk
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "${APP_CPUS:-1.5}"
+          memory: ${APP_MEMORY:-1g}
+        reservations:
+          memory: 256m
+
+  # PostgreSQL
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - POSTGRES_USER=${SERVICE_USER_POSTGRES}
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=${POSTGRES_DB:-libredesk}
+      - TZ=${TZ:-UTC}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}
+      - -c
+      - max_connections=100
+      - -c
+      - log_min_duration_statement=1000
+    shm_size: 256m
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: "${DB_CPUS:-1.0}"
+          memory: ${DB_MEMORY:-1g}
+        reservations:
+          memory: 256m
+
+  # Redis: sessions and queues, so it persists to disk and never evicts.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - REDIS_PASSWORD=${SERVICE_PASSWORD_REDIS}
+      # Lets redis-cli in the health check authenticate without the password on the command line.
+      - REDISCLI_AUTH=${SERVICE_PASSWORD_REDIS}
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes
+        --maxmemory ${REDIS_MAXMEMORY:-200mb} --maxmemory-policy noeviction
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    deploy:
+      resources:
+        limits:
+          cpus: "${REDIS_CPUS:-0.5}"
+          memory: ${REDIS_LIMIT_MEMORY:-256m}
+
+  # Inbound email: provider webhooks → Libredesk conversations.
+  email-bridge:
+    image: ghcr.io/limus-apollo-labs/libredesk-email-bridge:${BRIDGE_VERSION:-0.1.0}
+    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      # Domain for provider webhooks, proxied to port 3000. Set it in Coolify.
+      - SERVICE_FQDN_EMAILBRIDGE_3000
+      - LIBREDESK_URL=http://app:9000
+      # From the bridge's agent profile in Libredesk; create it after the first deploy.
+      - LIBREDESK_API_KEY=${BRIDGE_LIBREDESK_API_KEY:-}
+      - LIBREDESK_API_SECRET=${BRIDGE_LIBREDESK_API_SECRET:-}
+      # Address → Libredesk inbox ID, e.g. {"support@example.com":1}
+      - INBOX_MAP=${BRIDGE_INBOX_MAP:-}
+      # Providers: set at least one.
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - RESEND_WEBHOOK_SECRET=${RESEND_WEBHOOK_SECRET:-}
+      - POSTMARK_WEBHOOK_USERNAME=${POSTMARK_WEBHOOK_USERNAME:-}
+      - POSTMARK_WEBHOOK_PASSWORD=${POSTMARK_WEBHOOK_PASSWORD:-}
+      - RAW_WEBHOOK_TOKEN=${RAW_WEBHOOK_TOKEN:-}
+      # Optional.
+      - ADMIN_TOKEN=${BRIDGE_ADMIN_TOKEN:-}
+      - IGNORE_SENDERS=${BRIDGE_IGNORE_SENDERS:-}
+      - MAX_ATTACHMENT_MB=${BRIDGE_MAX_ATTACHMENT_MB:-25}
+      - LOG_LEVEL=${BRIDGE_LOG_LEVEL:-info}
+      - TZ=${TZ:-UTC}
+    volumes:
+      - bridge-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "${BRIDGE_CPUS:-0.5}"
+          memory: ${BRIDGE_MEMORY:-256m}
+        reservations:
+          memory: 64m
+
+volumes:
+  uploads:
+  postgres-data:
+  redis-data:
+  bridge-data:
