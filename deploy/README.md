@@ -7,7 +7,7 @@
 | `app` | `libredesk/libredesk:v2.10.0` | Libredesk, on port 9000 | 1.5 CPU, 1 GB |
 | `db` | `postgres:17-alpine` | database | 1 CPU, 1 GB |
 | `redis` | `redis:7-alpine` | sessions and queues, password-protected, persisted | 0.5 CPU, 256 MB |
-| `email-bridge` | `ghcr.io/limus-apollo-labs/libredesk-email-bridge:0.1.1` | inbound email from Resend, Postmark or raw MIME, on port 3000 | 0.5 CPU, 256 MB |
+| `email-bridge` | `ghcr.io/limus-apollo-labs/libredesk-email-bridge:0.1.2` | inbound email from Resend, Postmark or raw MIME, on port 3000 | 0.5 CPU, 256 MB |
 
 - **Proxy:** Coolify's Traefik proxy handles domains and HTTPS, so the stack publishes no ports. [Tailnet-only access](#tailnet-only-access) locks the agent app to Tailscale and leaves only customer-facing paths public.
 - **Secrets:** Coolify generates the database and Redis passwords through its magic variables (`SERVICE_PASSWORD_*`).
